@@ -534,8 +534,17 @@ func (opts *goTest) buildArgs(t *tester) (build, run, pkgs, testFlags []string, 
 	if opts.gcflags != "" {
 		build = append(build, "-gcflags=all="+opts.gcflags)
 	}
+	var ldflags []string
 	if opts.ldflags != "" {
-		build = append(build, "-ldflags="+opts.ldflags)
+		ldflags = append(ldflags, opts.ldflags)
+	}
+	if t.compileOnly || opts.compileOnly() {
+		// Omit debug information in compileOnly mode. We don't need it and it
+		// slows down the builds.
+		ldflags = append(ldflags, "-s", "-w")
+	}
+	if len(ldflags) > 0 {
+		build = append(build, "-ldflags="+strings.Join(ldflags, " "))
 	}
 	if t.asmflags != "" {
 		build = append(build, "-asmflags="+t.asmflags)
@@ -1034,7 +1043,7 @@ func (t *tester) registerTests() {
 		t.registerCgoTests(cgoHeading)
 	}
 
-	if goos == "wasip1" {
+	if !t.compileOnly && goos == "wasip1" {
 		t.registerTest("wasip1 host tests",
 			&goTest{
 				variant:   "host",
@@ -1068,7 +1077,7 @@ func (t *tester) registerTests() {
 
 	// These tests will be skipped as part of the initial go test std cmd invocation for
 	// js and wasip1 and need to be run on the host. Register them specially here.
-	if goos == "js" || goos == "wasip1" {
+	if !t.compileOnly && (goos == "js" || goos == "wasip1") {
 		t.registerTest("../test",
 			&goTest{
 				variant:   "host",
@@ -1224,6 +1233,9 @@ func (rtSkipFunc) isRegisterTestOpt() {}
 // heading and test.variant must be non-empty.
 func (t *tester) registerTest(heading string, test *goTest, opts ...registerTestOpt) {
 	var skipFunc func(*distTest) (string, bool)
+	if test.runOnHost && t.compileOnly {
+		panic("test registered with runOnHost in compileOnly mode")
+	}
 	for _, opt := range opts {
 		switch opt := opt.(type) {
 		case rtSkipFunc:
@@ -1561,6 +1573,12 @@ func (t *tester) runPending(nextTest *distTest) {
 		pendingSpan = startSpan("runPending")
 	}
 	maxbg := runtime.GOMAXPROCS(0)
+	if t.compileOnly {
+		// go build is decently well parallelized.
+		// Avoid running too many builds which each
+		// already run GOMAXPROCS actions concurrently.
+		maxbg = min(maxbg, max(2, maxbg/4))
+	}
 	capProcs := len(worklist) > 1 && t.hasParallelism() && !isEnvSet("GOMAXPROCS") && maxbg > maxTestGOMAXPROCS
 	for i, w := range worklist {
 		if capProcs && !slices.ContainsFunc(w.cmd.Env, func(kv string) bool { return strings.HasPrefix(kv, "GOMAXPROCS=") }) {
