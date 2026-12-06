@@ -19,30 +19,30 @@ import (
 	"testing"
 )
 
-func TestMemoryProfileRSSUnsupported(t *testing.T) {
+func TestProcmemProfileRSSUnsupported(t *testing.T) {
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		return
 	}
 	var buf bytes.Buffer
-	if err := Lookup("memory").WriteTo(&buf, 0); err != nil {
-		t.Fatalf("writing memory profile: %v", err)
+	if err := Lookup("procmem").WriteTo(&buf, 0); err != nil {
+		t.Fatalf("writing procmem profile: %v", err)
 	}
 	p, err := profile.Parse(&buf)
 	if err != nil {
-		t.Fatalf("parsing memory profile: %v", err)
+		t.Fatalf("parsing procmem profile: %v", err)
 	}
 	if !slices.Contains(p.Comments, "RSS is unavailable on this system") {
-		t.Error("memory profile does not report unavailable RSS")
+		t.Error("procmem profile does not report unavailable RSS")
 	}
 }
 
-func TestMemoryProfileDisabled(t *testing.T) {
-	if os.Getenv("GO_TEST_MEMORYPROFILE_DISABLED") == "" {
-		// GODEBUG=memoryprofile is read at startup, so re-run this test
+func TestProcmemProfileDisabled(t *testing.T) {
+	if os.Getenv("GO_TEST_PROCMEMPROFILE_DISABLED") == "" {
+		// GODEBUG=procmemprofile is read at startup, so re-run this test
 		// in a subprocess with the setting applied.
 		cmd := testenv.CleanCmdEnv(testenv.Command(t, testenv.Executable(t),
 			"-test.run=^"+t.Name()+"$", "-test.v"))
-		cmd.Env = append(cmd.Env, "GO_TEST_MEMORYPROFILE_DISABLED=1", "GODEBUG=memoryprofile=0")
+		cmd.Env = append(cmd.Env, "GO_TEST_PROCMEMPROFILE_DISABLED=1", "GODEBUG=procmemprofile=0")
 		out, err := cmd.CombinedOutput()
 		if err != nil || !bytes.Contains(out, []byte("--- PASS: "+t.Name())) {
 			t.Fatalf("subprocess failed: %v\n%s", err, out)
@@ -50,12 +50,12 @@ func TestMemoryProfileDisabled(t *testing.T) {
 		return
 	}
 
-	err := Lookup("memory").WriteTo(io.Discard, 0)
-	if err == nil || !strings.Contains(err.Error(), "memoryprofile=0") {
-		t.Errorf("writing memory profile: got error %v, want error mentioning memoryprofile=0", err)
+	err := Lookup("procmem").WriteTo(io.Discard, 0)
+	if err == nil || !strings.Contains(err.Error(), "procmemprofile=0") {
+		t.Errorf("writing procmem profile: got error %v, want error mentioning procmemprofile=0", err)
 	}
 
-	// The heap profile does not depend on the memory profile metrics.
+	// The heap profile does not depend on the procmem profile metrics.
 	var buf bytes.Buffer
 	if err := Lookup("heap").WriteTo(&buf, 0); err != nil {
 		t.Fatalf("writing heap profile: %v", err)
@@ -65,24 +65,24 @@ func TestMemoryProfileDisabled(t *testing.T) {
 	}
 }
 
-func TestMemoryProfileStructure(t *testing.T) {
+func TestProcmemProfileStructure(t *testing.T) {
 	// Do a GC so we have heap metrics
 	runtime.GC()
 	var buf bytes.Buffer
-	if err := Lookup("memory").WriteTo(&buf, 0); err != nil {
-		t.Fatalf("writing memory profile: %v", err)
+	if err := Lookup("procmem").WriteTo(&buf, 0); err != nil {
+		t.Fatalf("writing procmem profile: %v", err)
 	}
 
 	p, err := profile.Parse(&buf)
 	if err != nil {
-		t.Fatalf("parsing memory profile: %v", err)
+		t.Fatalf("parsing procmem profile: %v", err)
 	}
 	t.Logf("%v", p)
 	if len(p.SampleType) != 1 {
 		t.Fatalf("got %d sample types, want 1", len(p.SampleType))
 	}
-	if st := p.SampleType[0]; st.Type != "memory_space" || st.Unit != "bytes" {
-		t.Fatalf("sample type = {%q, %q}, want {memory_space, bytes}", st.Type, st.Unit)
+	if st := p.SampleType[0]; st.Type != "procmem_space" || st.Unit != "bytes" {
+		t.Fatalf("sample type = {%q, %q}, want {procmem_space, bytes}", st.Type, st.Unit)
 	}
 	if pt := p.PeriodType; pt.Type != "space" || pt.Unit != "bytes" {
 		t.Fatalf("period type = {%q, %q}, want {space, bytes}", pt.Type, pt.Unit)
@@ -94,30 +94,30 @@ func TestMemoryProfileStructure(t *testing.T) {
 
 	// Every traceback in the profile should have one of these prefixes
 	virtualPrefixes := []string{
-		rssPath(rssFrameGoMemory, rssFrameStacks, rssFrameGoroutineStacks),
-		rssPath(rssFrameGoMemory, rssFrameStacks, rssFrameOSStacks),
-		rssPath(rssFrameGoMemory, rssFrameRuntime, rssFrameMetadata, rssFrameMSpan, rssFrameInUseMSpans),
-		rssPath(rssFrameGoMemory, rssFrameRuntime, rssFrameMetadata, rssFrameMSpan, rssFrameFreeMSpans),
-		rssPath(rssFrameGoMemory, rssFrameRuntime, rssFrameMetadata, rssFrameMCache, rssFrameInUseMCaches),
-		rssPath(rssFrameGoMemory, rssFrameRuntime, rssFrameMetadata, rssFrameMCache, rssFrameFreeMCaches),
-		rssPath(rssFrameGoMemory, rssFrameRuntime, rssFrameMetadata, rssFrameOtherMetadata),
-		rssPath(rssFrameGoMemory, rssFrameRuntime, rssFrameProfilingBuckets),
-		rssPath(rssFrameGoMemory, rssFrameRuntime, rssFrameOtherRuntime),
-		rssPath(rssFrameGoMemory, rssFrameHeap, rssFrameLiveHeap),
-		rssPath(rssFrameGoMemory, rssFrameHeap, rssFrameDeadHeap),
-		rssPath(rssFrameGoMemory, rssFrameHeap, rssFrameUnusedHeap),
-		rssPath(rssFrameGoMemory, rssFrameHeap, rssFrameFreeHeap),
+		procmemPath(procmemFrameGoMemory, procmemFrameStacks, procmemFrameGoroutineStacks),
+		procmemPath(procmemFrameGoMemory, procmemFrameStacks, procmemFrameOSStacks),
+		procmemPath(procmemFrameGoMemory, procmemFrameRuntime, procmemFrameMetadata, procmemFrameMSpan, procmemFrameInUseMSpans),
+		procmemPath(procmemFrameGoMemory, procmemFrameRuntime, procmemFrameMetadata, procmemFrameMSpan, procmemFrameFreeMSpans),
+		procmemPath(procmemFrameGoMemory, procmemFrameRuntime, procmemFrameMetadata, procmemFrameMCache, procmemFrameInUseMCaches),
+		procmemPath(procmemFrameGoMemory, procmemFrameRuntime, procmemFrameMetadata, procmemFrameMCache, procmemFrameFreeMCaches),
+		procmemPath(procmemFrameGoMemory, procmemFrameRuntime, procmemFrameMetadata, procmemFrameOtherMetadata),
+		procmemPath(procmemFrameGoMemory, procmemFrameRuntime, procmemFrameProfilingBuckets),
+		procmemPath(procmemFrameGoMemory, procmemFrameRuntime, procmemFrameOtherRuntime),
+		procmemPath(procmemFrameGoMemory, procmemFrameHeap, procmemFrameLiveHeap),
+		procmemPath(procmemFrameGoMemory, procmemFrameHeap, procmemFrameDeadHeap),
+		procmemPath(procmemFrameGoMemory, procmemFrameHeap, procmemFrameUnusedHeap),
+		procmemPath(procmemFrameGoMemory, procmemFrameHeap, procmemFrameFreeHeap),
 	}
 	if runtime.GOOS == "linux" {
 		virtualPrefixes = append(virtualPrefixes,
-			rssPath(rssFrameNonGoMemory, rssFrameFileShared),
-			rssPath(rssFrameNonGoMemory, rssFrameAnonymous))
+			procmemPath(procmemFrameNonGoMemory, procmemFrameFileShared),
+			procmemPath(procmemFrameNonGoMemory, procmemFrameAnonymous))
 	} else {
-		virtualPrefixes = append(virtualPrefixes, rssPath(rssFrameNonGoMemory))
+		virtualPrefixes = append(virtualPrefixes, procmemPath(procmemFrameNonGoMemory))
 	}
 
-	livePrefix := rssPath(rssFrameGoMemory, rssFrameHeap, rssFrameLiveHeap)
-	deadPrefix := rssPath(rssFrameGoMemory, rssFrameHeap, rssFrameDeadHeap)
+	livePrefix := procmemPath(procmemFrameGoMemory, procmemFrameHeap, procmemFrameLiveHeap)
+	deadPrefix := procmemPath(procmemFrameGoMemory, procmemFrameHeap, procmemFrameDeadHeap)
 	seenPrefixes := make(map[string]bool)
 	var goMemory, heap int64
 	for _, s := range p.Sample {
@@ -142,7 +142,7 @@ func TestMemoryProfileStructure(t *testing.T) {
 			}
 		}
 		if prefix == "" {
-			t.Errorf("memory profile traceback %q does not start with an expected virtual memory prefix", traceback)
+			t.Errorf("procmem profile traceback %q does not start with an expected virtual memory prefix", traceback)
 			continue
 		}
 		seenPrefixes[prefix] = true
@@ -160,10 +160,10 @@ func TestMemoryProfileStructure(t *testing.T) {
 			}
 			break
 		}
-		if strings.HasPrefix(prefix, rssPath(rssFrameGoMemory)) {
+		if strings.HasPrefix(prefix, procmemPath(procmemFrameGoMemory)) {
 			goMemory += s.Value[0]
 		}
-		if strings.HasPrefix(prefix, rssPath(rssFrameGoMemory, rssFrameHeap)) {
+		if strings.HasPrefix(prefix, procmemPath(procmemFrameGoMemory, procmemFrameHeap)) {
 			heap += s.Value[0]
 		}
 	}
@@ -182,26 +182,26 @@ func TestMemoryProfileStructure(t *testing.T) {
 	}
 }
 
-const rssProfileCycleAllocationSize = 50 << 20
+const procmemProfileCycleAllocationSize = 50 << 20
 
-var rssProfileCycleSink []byte
+var procmemProfileCycleSink []byte
 
 //go:noinline
-func allocateRSSProfileLive() []byte {
-	return make([]byte, rssProfileCycleAllocationSize)
+func allocateProcmemProfileLive() []byte {
+	return make([]byte, procmemProfileCycleAllocationSize)
 }
 
 //go:noinline
-func allocateRSSProfileStale() {
-	rssProfileCycleSink = make([]byte, rssProfileCycleAllocationSize)
+func allocateProcmemProfileStale() {
+	procmemProfileCycleSink = make([]byte, procmemProfileCycleAllocationSize)
 }
 
 //go:noinline
-func allocateRSSProfileLatest() {
-	rssProfileCycleSink = make([]byte, rssProfileCycleAllocationSize)
+func allocateProcmemProfileLatest() {
+	procmemProfileCycleSink = make([]byte, procmemProfileCycleAllocationSize)
 }
 
-func TestMemoryProfileHeapSamples(t *testing.T) {
+func TestProcmemProfileHeapSamples(t *testing.T) {
 	// Disable automatic GC so reading a profile cannot change which GC it describes.
 	oldGCPercent := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(oldGCPercent)
@@ -211,52 +211,52 @@ func TestMemoryProfileHeapSamples(t *testing.T) {
 	defer func() { runtime.MemProfileRate = oldRate }()
 
 	// Keep a live allocation through the profile snapshot.
-	live := allocateRSSProfileLive()
+	live := allocateProcmemProfileLive()
 	runtime.GC()
 
-	// The memory profile should show the state of the heap as of the latest
+	// The procmem profile should show the state of the heap as of the latest
 	// complete garbage collection, so we shouldn't see these.
 	for range 3 {
-		allocateRSSProfileStale()
-		rssProfileCycleSink = nil
+		allocateProcmemProfileStale()
+		procmemProfileCycleSink = nil
 		runtime.GC()
 	}
 
-	allocateRSSProfileLatest()
-	rssProfileCycleSink = nil
+	allocateProcmemProfileLatest()
+	procmemProfileCycleSink = nil
 	runtime.GC()
 
-	const liveName = "runtime/pprof.allocateRSSProfileLive"
-	const stale = "runtime/pprof.allocateRSSProfileStale"
-	const latest = "runtime/pprof.allocateRSSProfileLatest"
+	const liveName = "runtime/pprof.allocateProcmemProfileLive"
+	const stale = "runtime/pprof.allocateProcmemProfileStale"
+	const latest = "runtime/pprof.allocateProcmemProfileLatest"
 	checkProfile := func(wantDead bool) {
 		t.Helper()
 		var buf bytes.Buffer
-		if err := Lookup("memory").WriteTo(&buf, 0); err != nil {
-			t.Fatalf("writing memory profile: %v", err)
+		if err := Lookup("procmem").WriteTo(&buf, 0); err != nil {
+			t.Fatalf("writing procmem profile: %v", err)
 		}
 		p, err := profile.Parse(&buf)
 		if err != nil {
-			t.Fatalf("parsing memory profile: %v", err)
+			t.Fatalf("parsing procmem profile: %v", err)
 		}
 		t.Logf("%v", p)
 
 		var liveSpace, staleDead, latestDead int64
 		for _, sample := range p.Sample {
-			if rssSampleHasFrame(sample, string(rssFrameLiveHeap)) && rssSampleHasFrame(sample, liveName) {
+			if procmemSampleHasFrame(sample, string(procmemFrameLiveHeap)) && procmemSampleHasFrame(sample, liveName) {
 				liveSpace += sample.Value[0]
 			}
-			if rssSampleHasFrame(sample, string(rssFrameDeadHeap)) {
-				if rssSampleHasFrame(sample, stale) {
+			if procmemSampleHasFrame(sample, string(procmemFrameDeadHeap)) {
+				if procmemSampleHasFrame(sample, stale) {
 					staleDead += sample.Value[0]
 				}
-				if rssSampleHasFrame(sample, latest) {
+				if procmemSampleHasFrame(sample, latest) {
 					latestDead += sample.Value[0]
 				}
 			}
 		}
 		if liveSpace == 0 {
-			t.Error("no [Live Heap] space attributed to allocateRSSProfileLive")
+			t.Error("no [Live Heap] space attributed to allocateProcmemProfileLive")
 		}
 		if staleDead != 0 {
 			t.Errorf("[Dead Heap] space attributed to allocations freed in earlier GC cycles = %d, want 0", staleDead)
@@ -286,7 +286,7 @@ func TestMemoryProfileHeapSamples(t *testing.T) {
 	runtime.KeepAlive(live)
 }
 
-func TestMemoryProfileRuntimeLeafFrames(t *testing.T) {
+func TestProcmemProfileRuntimeLeafFrames(t *testing.T) {
 	oldGCPercent := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(oldGCPercent)
 
@@ -300,7 +300,7 @@ func TestMemoryProfileRuntimeLeafFrames(t *testing.T) {
 
 	runtime.GC()
 	var buf bytes.Buffer
-	if err := Lookup("memory").WriteTo(&buf, 0); err != nil {
+	if err := Lookup("procmem").WriteTo(&buf, 0); err != nil {
 		t.Fatalf("writing profile: %v", err)
 	}
 	p, err := profile.Parse(&buf)
@@ -335,7 +335,7 @@ func TestMemoryProfileRuntimeLeafFrames(t *testing.T) {
 	}
 }
 
-func rssSampleHasFrame(sample *profile.Sample, name string) bool {
+func procmemSampleHasFrame(sample *profile.Sample, name string) bool {
 	for _, loc := range sample.Location {
 		for _, line := range loc.Line {
 			if line.Function.Name == name {
@@ -346,7 +346,7 @@ func rssSampleHasFrame(sample *profile.Sample, name string) bool {
 	return false
 }
 
-func TestMemoryProfileNonGoBreakdown(t *testing.T) {
+func TestProcmemProfileNonGoBreakdown(t *testing.T) {
 	// Go memory is 100 bytes: 60 bytes of heap objects (40 live, 20 dead)
 	// and 40 bytes of other runtime memory.
 	goMetrics := profilerecord.MemProfileMetrics{
@@ -355,9 +355,9 @@ func TestMemoryProfileNonGoBreakdown(t *testing.T) {
 		MemoryClassesOther:       40,
 		MemoryClassesTotal:       100,
 	}
-	fileShared := rssPath(rssFrameNonGoMemory, rssFrameFileShared)
-	anonymous := rssPath(rssFrameNonGoMemory, rssFrameAnonymous)
-	nonGo := rssPath(rssFrameNonGoMemory)
+	fileShared := procmemPath(procmemFrameNonGoMemory, procmemFrameFileShared)
+	anonymous := procmemPath(procmemFrameNonGoMemory, procmemFrameAnonymous)
+	nonGo := procmemPath(procmemFrameNonGoMemory)
 
 	for _, tc := range []struct {
 		name        string
@@ -403,12 +403,12 @@ func TestMemoryProfileNonGoBreakdown(t *testing.T) {
 			m := goMetrics
 			m.RSS, m.RSSShared, m.RSSHasShared = tc.rss, tc.shared, tc.hasShared
 			var buf bytes.Buffer
-			if err := writeMemoryProto(&buf, nil, 1, &m); err != nil {
-				t.Fatalf("writing memory profile: %v", err)
+			if err := writeProcmemProto(&buf, nil, 1, &m); err != nil {
+				t.Fatalf("writing procmem profile: %v", err)
 			}
 			p, err := profile.Parse(&buf)
 			if err != nil {
-				t.Fatalf("parsing memory profile: %v", err)
+				t.Fatalf("parsing procmem profile: %v", err)
 			}
 			got := make(map[string]int64)
 			for _, s := range p.Sample {
@@ -433,7 +433,7 @@ func TestMemoryProfileNonGoBreakdown(t *testing.T) {
 	}
 }
 
-func rssPath(frames ...rssVirtualFrame) string {
+func procmemPath(frames ...procmemVirtualFrame) string {
 	parts := make([]string, len(frames))
 	for i, f := range frames {
 		parts[i] = string(f)
