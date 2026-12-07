@@ -2435,7 +2435,7 @@ func (v Value) Slice3(i, j, k int) Value {
 // String returns the string v's underlying value, as a string.
 // String is a special case because of Go's String method convention.
 // Unlike the other getters, it does not panic if v's Kind is not [String].
-// Instead, it returns a string of the form "<T value>" where T is v's type.
+// Instead, it returns a string of the form "<T Value>" where T is v's type.
 // The fmt package treats Values specially. It does not call their String
 // method implicitly but instead prints the concrete values they hold.
 func (v Value) String() string {
@@ -3240,16 +3240,19 @@ func (v Value) Comparable() bool {
 		return false
 
 	case Array:
-		switch v.Type().Elem().Kind() {
+		t := v.Type()
+		if !t.Comparable() {
+			return false
+		}
+		switch t.Elem().Kind() {
 		case Interface, Array, Struct:
-			for i := 0; i < v.Type().Len(); i++ {
+			for i := range t.Len() {
 				if !v.Index(i).Comparable() {
 					return false
 				}
 			}
-			return true
 		}
-		return v.Type().Comparable()
+		return true
 
 	case Interface:
 		return v.IsNil() || v.Elem().Comparable()
