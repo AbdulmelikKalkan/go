@@ -271,8 +271,11 @@ var depsRules = `
 
 	fmt !< encoding/base32, encoding/base64;
 
+	STR, errors
+	< internal/mediatype;
+
 	FMT, encoding, encoding/base32, encoding/base64, encoding/binary,
-	internal/saferio
+	internal/mediatype, internal/saferio
 	< encoding/ascii85, encoding/csv, encoding/gob, encoding/hex,
 	  encoding/pem, encoding/xml, mime;
 
@@ -644,6 +647,12 @@ var depsRules = `
 
 	encoding/binary, go/types
 	< go/types/exportdata;
+
+	FMT, go/types
+	< go/types/internal/validate;
+
+	FMT, OS, encoding/json, go/types, go/types/internal/validate, math/rand
+	< go/types/internal/contraire;
 
 	FMT, flag, go/types, time
 	< go/analysis;

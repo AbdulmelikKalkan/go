@@ -2427,6 +2427,11 @@ func (s *state) exit() *ssa.Block {
 			// the return PC, and the runtime would need to use that instead of
 			// the deferreturn retrieved from the pcln information.
 			// opendefers would remain a problem, however.
+			// On Wasm with GOWASM=stackswitch, cmd/internal/obj/wasm
+			// copies the code from this call to the RET into the
+			// function's unwind handler, so that code must be
+			// straight-line, with no branches or blocks (see
+			// appendUnwindHandler).
 			s.pushLine(s.curfn.Endlineno)
 			s.rtcall(ir.Syms.Deferreturn, true, nil)
 			s.popLine()
@@ -5774,6 +5779,15 @@ func (s *state) storeTypeScalars(t *types.Type, left, right *ssa.Value, skip ski
 		lenAddr := s.newValue1I(ssaop.OpOffPtr, s.f.Config.Types.IntPtr, s.config.PtrSize, left)
 		s.store(types.Types[types.TINT], lenAddr, len)
 	case t.IsSlice():
+		if t.Elem().NotInHeap() && skip&skipPtr == 0 {
+			// The data pointer of a slice of a not-in-heap type is
+			// not a GC pointer, so storeTypePtrs does not store it.
+			// Like a pointer to a not-in-heap type (issue 42032),
+			// it is a scalar.
+			elType := types.NewPtr(t.Elem())
+			ptr := s.newValue1(ssaop.OpSlicePtr, elType, right)
+			s.store(elType, left, ptr)
+		}
 		if skip&skipLen == 0 {
 			len := s.newValue1(ssaop.OpSliceLen, types.Types[types.TINT], right)
 			lenAddr := s.newValue1I(ssaop.OpOffPtr, s.f.Config.Types.IntPtr, s.config.PtrSize, left)
@@ -5817,6 +5831,9 @@ func (s *state) storeTypePtrs(t *types.Type, left, right *ssa.Value) {
 		ptr := s.newValue1(ssaop.OpStringPtr, s.f.Config.Types.BytePtr, right)
 		s.store(s.f.Config.Types.BytePtr, left, ptr)
 	case t.IsSlice():
+		if t.Elem().NotInHeap() {
+			break // stored by storeTypeScalars
+		}
 		elType := types.NewPtr(t.Elem())
 		ptr := s.newValue1(ssaop.OpSlicePtr, elType, right)
 		s.store(elType, left, ptr)
@@ -7206,6 +7223,9 @@ func genssa(htmlWriter ssa.HTMLWriter, f *ssa.Func, pp *objw.Progs) {
 
 		// Emit values in block
 		Arch.SSAMarkMoves(&s, b)
+		if Arch.SSAGenBlockStart != nil {
+			Arch.SSAGenBlockStart(&s, b)
+		}
 		for _, v := range b.Values {
 			x := s.pp.Next
 			s.DebugFriendlySetPosFrom(v)
