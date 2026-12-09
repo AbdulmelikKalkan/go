@@ -88,6 +88,7 @@ func InitEnv() {
 
 func InitConfig(config *ssa.Config) {
 	ssaConfig = config
+	ssaConfig.SIMDObjReg = Arch.SIMDObjReg
 
 	if Arch.SoftFloat {
 		softfloatInit()
@@ -626,7 +627,7 @@ func buildssa(compiler ssa.Compiler, fn *ir.Func, worker int, isPgoHot bool) (*s
 		for i, t := range typs {
 			o := offs[i]                // offset within parameter
 			fo := p.FrameOffset(params) // offset of parameter in frame
-			reg := ssa.ObjRegForAbiReg(p.Registers[i], s.f.Config)
+			reg := ssa.ObjRegForAbiReg(p.Registers[i], t, s.f.Config)
 			s.f.RegArgs = append(s.f.RegArgs, ssa.Spill{Reg: reg, Offset: fo + o, Type: t})
 		}
 	}
@@ -7230,7 +7231,7 @@ func genssa(htmlWriter ssa.HTMLWriter, f *ssa.Func, pp *objw.Progs) {
 			x := s.pp.Next
 			s.DebugFriendlySetPosFrom(v)
 
-			if v.Op.ResultInArg0() && v.ResultReg() != v.Args[0].Reg() {
+			if v.Op.ResultInArg0() && v.ResultRegBase() != v.Args[0].RegBase() {
 				v.Fatalf("input[0] and output not in same register %s", v.LongString())
 			}
 
@@ -7370,7 +7371,7 @@ func genssa(htmlWriter ssa.HTMLWriter, f *ssa.Func, pp *objw.Progs) {
 			n := o.Name
 			rts, offs := o.RegisterTypesAndOffsets()
 			for i := range o.Registers {
-				Arch.LoadRegResult(&s, f, rts[i], ssa.ObjRegForAbiReg(o.Registers[i], f.Config), n, offs[i])
+				Arch.LoadRegResult(&s, f, rts[i], ssa.ObjRegForAbiReg(o.Registers[i], rts[i], f.Config), n, offs[i])
 			}
 		}
 
@@ -7730,7 +7731,7 @@ func defframe(s *State, e *ssafn, f *ssa.Func) {
 				if partLiveArgsSpilled[nameOff{n, offs[i]}] {
 					continue // already spilled
 				}
-				reg := ssa.ObjRegForAbiReg(a.Registers[i], f.Config)
+				reg := ssa.ObjRegForAbiReg(a.Registers[i], rts[i], f.Config)
 				p = Arch.SpillArgReg(pp, p, f, rts[i], reg, n, offs[i])
 			}
 		}
